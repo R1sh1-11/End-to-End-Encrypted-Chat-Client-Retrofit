@@ -29,15 +29,15 @@ Each message carries a tag made with HMAC. When a message arrives, the receiver 
 
 ## Setup
 
-You need Python 3.9 or newer.
+You need Python 3.9 or newer. On Mac or Linux, use `python3` and `pip3` if `python` doesn't work.
 
 ```bash
-git clone https://github.com/R1sh1-11/End-to-End-Encrypted-Chat-Client-Retrofit/
-cd secure-chat
+git clone https://github.com/R1sh1-11/End-to-End-Encrypted-Chat-Client-Retrofit
+cd End-to-End-Encrypted-Chat-Client-Retrofit
 pip install -r requirements.txt
 ```
 
-You'll need **three terminal windows**, all opened in the `secure-chat` folder. One runs the server and the other two are the two people chatting.
+You'll need **three terminal windows**, all opened in the `End-to-End-Encrypted-Chat-Client-Retrofit` folder. One runs the server and the other two are the two people chatting.
 
 The server only takes two people per run. To switch from one demo to the other, press Ctrl+C in all three windows and start the server again first.
 
