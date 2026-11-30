@@ -1,118 +1,123 @@
-# End-to-End Encrypted Chat Retrofit
+# Encrypted Chat App
 
-A two-person Python chat app where a relay server forwards messages between two clients. The original version sends everything in plaintext. The secure version adds a Diffie-Hellman key exchange between the two clients, then encrypts every message with AES-256-CBC and protects it with HMAC-SHA256. The relay server is the same in both versions and never sees a key or a readable message.
+This is a simple two-person chat app written in Python. Two people connect to a server in the middle, and the server passes their messages back and forth.
 
-## Files
+The original version has a big problem: every message is sent as plain text. That means the server, or anyone watching the network, can read the whole conversation. We fixed that so that only the two people chatting can read the messages. The server still passes everything along, but all it sees is scrambled data.
 
-| File | What it does |
+## How we fixed it
+
+**1. The two users agree on a secret key without ever sending it.**
+When the chat starts, the two clients use a method called Diffie-Hellman. Each side picks a secret number it keeps to itself and sends the other side a value made from it. Each client then combines what it received with its own secret, and both end up with the same key. Someone watching sees the values being swapped, but they can't work out the key from them.
+
+**2. Every message is locked before it leaves your computer.**
+Messages are encrypted with AES using that shared key, so they only make sense to someone who has the key. Each message is also mixed with a fresh random value, so sending the same message twice never looks the same.
+
+**3. Every message gets a seal to show it hasn't been changed.**
+Each message carries a tag made with HMAC. When a message arrives, the receiver checks the tag first. If anything about the message was changed on the way, the check fails and the message is thrown out.
+
+## What's in this repo
+
+| File | What it is |
 |---|---|
-| `relay.py` | Relay server. Forwards frames between two clients and logs everything it sees to the console and `relay_log.txt`. Acts as our honest-but-curious server and socket logger. |
-| `client_plain.py` | Original vulnerable client. Sends plaintext. |
-| `client_secure.py` | Secure client. DH handshake, then encrypted and authenticated messages. |
-| `crypto_utils.py` | DH math, key derivation, AES-256-CBC encryption, HMAC-SHA256 tagging and checking. |
-| `dh_params.py` | The five DH parameter options and `GROUP_NUMBER`. |
-| `framing.py` | Length-prefixed message framing over TCP, shared by both clients. |
-| `demo_misuse.py` | Offline demos of IV reuse and tampering without HMAC. |
+| `relay.py` | The server in the middle. It passes messages along and prints everything it sees, so you can watch what an eavesdropper would see. |
+| `client_plain.py` | The original chat client. No protection. |
+| `client_secure.py` | Our fixed chat client. |
+| `crypto_utils.py` | The code for the key exchange, encryption and message tags. |
+| `dh_params.py` | The settings for the key exchange, chosen from our group number. |
+| `framing.py` | A small helper that sends and receives messages. |
+| `demo_misuse.py` | A short demo of what goes wrong if the encryption is used badly. |
 
 ## Setup
 
-Requires Python 3.9 or newer.
+You need Python 3.9 or newer.
 
 ```bash
-git clone https://github.com/<your-username>/secure-chat.git
+git clone https://github.com/R1sh1-11/End-to-End-Encrypted-Chat-Client-Retrofit/
 cd secure-chat
 pip install -r requirements.txt
 ```
 
-Open `dh_params.py` and set `GROUP_NUMBER` to your group number. The parameter set used is `GROUP_NUMBER mod 5`.
+You'll need **three terminal windows**, all opened in the `secure-chat` folder. One runs the server and the other two are the two people chatting.
 
-Every command below uses three terminals, all in the project folder.
+The server only takes two people per run. To switch from one demo to the other, press Ctrl+C in all three windows and start the server again first.
 
-## Failure case: the original plaintext app
+## Demo 1: the original app (anyone can read it)
 
 Terminal 1:
 ```bash
 python relay.py
 ```
 
-Terminal 2 and Terminal 3:
+Terminal 2:
 ```bash
 python client_plain.py
 ```
 
-Type `Meet me at 8 PM.` in Terminal 2. It shows up in Terminal 3, and the relay prints it in readable form:
+Terminal 3:
+```bash
+python client_plain.py
+```
+
+Type `Meet me at 8 PM.` in Terminal 2. It shows up in Terminal 3, and the server window prints the message plain as day:
 
 ```
-[23:56:06] A -> B  16 bytes
+A -> B  16 bytes
     as text: Meet me at 8 PM.
-    as hex : 4d656574206d65206174203820504d2e
 ```
 
-Anyone watching the traffic, including the relay, can read every message.
+Anyone who can see the traffic can read the message, and they don't need access to either computer to do it.
 
-## Success case: the secure app
-
-Stop everything with Ctrl+C, then:
+## Demo 2: our fixed app (only the two users can read it)
 
 Terminal 1:
 ```bash
 python relay.py
 ```
 
-Terminal 2 and Terminal 3:
+Terminal 2:
 ```bash
 python client_secure.py
 ```
 
-Both clients run the DH exchange and print a key fingerprint. The two fingerprints should match. Send `Meet me at 8 PM.` again. It shows up correctly in Terminal 3, but the relay only sees random-looking bytes:
-
-```
-[23:55:52] A -> B  256 bytes        <- DH public value
-[23:55:52] B -> A  256 bytes        <- DH public value
-[23:55:54] A -> B  64 bytes         <- IV || ciphertext || HMAC tag
-    as text: ..:Q.1.6...@z........G.7.@..Tu..}.@.?.......<.#...m..e/R8%..A"n.
+Terminal 3:
+```bash
+python client_secure.py
 ```
 
-## Optional: capturing with Wireshark
+When both clients connect, they set up their shared key automatically. Each one prints a **key fingerprint**, and the two should match. That's how you know both sides ended up with the same key.
 
-1. Start Wireshark and capture on the loopback interface (`Loopback: lo` on Linux, `Loopback` on macOS, the Npcap loopback adapter on Windows).
-2. Use the display filter `tcp.port == 5000`.
-3. Run either version, then right-click a packet and choose Follow > TCP Stream.
+Now send `Meet me at 8 PM.` again. It still shows up normally in Terminal 3, but the server window only shows scrambled data:
 
-With `client_plain.py` the message is readable in the stream. With `client_secure.py` it is not.
+```
+A -> B  64 bytes
+    as text: ..I..!...B...'8.....K...%.~...U..S...En...0i...&......$W...k.n-.
+```
 
-## Misuse demos
+The first two messages the server sees are the key exchange values. Everything after that is an encrypted chat message.
+
+## Demo 3: what happens if the encryption is used wrong
 
 ```bash
 python demo_misuse.py
 ```
 
-This runs two offline demos:
+This runs on its own and doesn't need the server. It shows two mistakes:
 
-1. **IV reuse.** Encrypting the same message twice with a fixed IV gives identical ciphertext, so an eavesdropper can tell when a message repeats. A fresh random IV fixes this.
-2. **Tampering without HMAC.** Flipping one bit in the IV turns `Meet me at 8 PM.` into `Meet me at 9 PM.` and the receiver decrypts it with no error. With our HMAC check, the same tampered message gets rejected.
+- **Reusing the random value.** If the same message is encrypted twice without a fresh random value, it comes out exactly the same both times. An eavesdropper can't read it, but they can tell you sent the same thing again.
+- **Skipping the tag check.** We change one tiny piece of an encrypted message so that "Meet me at 8 PM." turns into "Meet me at 9 PM." Without the tag check, the receiver accepts the fake message and doesn't notice. With our tag check, the message gets caught and rejected.
 
-## How it works
+## Watching with Wireshark (optional)
 
-**Diffie-Hellman (`client_secure.py`, `crypto_utils.py`).** Each client picks a private value `a` with `secrets.randbelow`, computes `A = g^a mod p` with Python's `pow`, and sends `A` through the relay. When it gets the peer's value `B`, it checks that `2 <= B <= p-2` and computes `B^a mod p`. Both clients get the same shared secret. The relay sees `A` and `B` but can't compute the secret without solving the discrete log problem.
+If you'd rather see the traffic in a real packet sniffer:
 
-**DH parameters (`dh_params.py`).** The five options are the standard RFC 7919 groups (ffdhe2048, 3072, 4096, 6144, 8192), all with `g = 2`. Larger groups take a couple of seconds longer to handshake.
+1. Open Wireshark and capture on the loopback interface.
+2. Type `tcp.port == 5000` in the filter bar.
+3. Run either demo, then right-click a packet and pick **Follow > TCP Stream**.
 
-**Key derivation.** The shared secret is hashed twice with SHA-256 using different labels:
-```
-enc_key = SHA256(shared_secret || "enc")
-mac_key = SHA256(shared_secret || "mac")
-```
+With the original app, you can read the messages. With our app, you can't.
 
-**AES-256-CBC.** Each message gets a new 16-byte IV from `os.urandom`, is padded with PKCS7, and is encrypted with `enc_key` using the `cryptography` library.
+## What this doesn't protect against
 
-**HMAC-SHA256.** The sender computes a tag over `IV || ciphertext` with `mac_key` (encrypt-then-MAC). The receiver recomputes it, compares with `hmac.compare_digest`, and only decrypts if it matches.
+Our fix is built to stop someone who is **watching** the traffic. It doesn't stop someone who can **change** the traffic as it passes through. That kind of attacker could pretend to be each user to the other one during the key exchange. That's called a man-in-the-middle attack, and it's outside the scope of this project. One simple way to catch it would be for the two users to compare their key fingerprints in person or over the phone.
 
-**Wire format.** Each frame is a 4-byte length followed by the payload. A chat message payload is:
-```
-IV (16 bytes) || ciphertext (multiple of 16 bytes) || HMAC tag (32 bytes)
-```
-
-## Limitations
-
-The DH exchange is not authenticated, so an active man-in-the-middle could run a separate exchange with each client. This is out of scope for our passive attacker model. Comparing the printed key fingerprints out of band (for example, reading them to each other in person) would catch it.
+The server can also still see when messages are sent and roughly how long they are, just not what they say.
