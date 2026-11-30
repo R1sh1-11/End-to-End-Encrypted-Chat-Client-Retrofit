@@ -3,8 +3,7 @@
 The project picks one with GROUP_NUMBER mod 5. These are public values.
 """
 
-# Set this to your group number from Canvas.
-GROUP_NUMBER = 0
+GROUP_NUMBER = 11
 
 OPTIONS = [
     {
